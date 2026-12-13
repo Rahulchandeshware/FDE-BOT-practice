@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "samadhan-masai-support": {
+      "command": "/Users/quintype/FDE/.venv/bin/python",
+      "args": ["/Users/quintype/FDE/mcp_server.py"],
+      "env": {
+        "MASAI_API_KEY": "<your-masai-api-key>",
+        "MASAI_BASE_URL": "https://fde.iasam.dev/v1"
+      }
+    }
+  }
+}

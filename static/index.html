@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Samadhan — Masai Student Support</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --answered: #10b981;
+      --clarify: #f59e0b;
+      --handoff: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    .app {
+      width: 100%;
+      max-width: 820px;
+      display: flex;
+      flex-direction: column;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      height: calc(100vh - 40px);
+    }
+    header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    header h1 { font-size: 16px; margin: 0; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    select, input, button {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
+    }
+    button {
+      background: var(--accent);
+      border-color: var(--accent);
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.secondary { background: #334155; border-color: #475569; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .chat {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .msg {
+      max-width: 85%;
+      padding: 10px 14px;
+      border-radius: 10px;
+      line-height: 1.45;
+      font-size: 14px;
+      white-space: pre-wrap;
+    }
+    .msg.user { align-self: flex-end; background: var(--accent); }
+    .msg.bot { align-self: flex-start; background: #0f172a; border: 1px solid var(--border); }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 999px;
+      margin-bottom: 6px;
+    }
+    .badge.answered { background: rgba(16, 185, 129, 0.2); color: var(--answered); }
+    .badge.clarify { background: rgba(245, 158, 11, 0.2); color: var(--clarify); }
+    .badge.handoff { background: rgba(239, 68, 68, 0.2); color: var(--handoff); }
+    .handoff-box {
+      margin-top: 8px;
+      padding: 8px 10px;
+      background: rgba(239, 68, 68, 0.1);
+      border-left: 3px solid var(--handoff);
+      font-size: 12px;
+      color: #fecaca;
+    }
+    form {
+      display: flex;
+      gap: 8px;
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+    }
+    form input { flex: 1; padding: 10px 12px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Samadhan — Student Support</h1>
+      <div class="controls">
+        <select id="studentSelect" aria-label="Student">
+          <option value="stu_c5641acbb19dab5107ae5b75">Advait Kelkar (FSW24)</option>
+          <option value="stu_1a0b40b4b27c7afae9b3da25">Saanvi Iyengar (PDA11)</option>
+          <option value="stu_7a986e742a1536020a04d292">Kabeer Talwar (SPF07)</option>
+        </select>
+        <input id="convId" type="text" value="web-1" size="10" aria-label="Conversation ID" />
+        <button id="newConvBtn" type="button" class="secondary">New Chat</button>
+      </div>
+    </header>
+    <div id="chat" class="chat"></div>
+    <form id="chatForm">
+      <input id="msgInput" type="text" placeholder="Ask a question as the selected student..." required />
+      <button id="sendBtn" type="submit">Send</button>
+    </form>
+  </div>
+
+  <script>
+    const chatEl = document.getElementById("chat");
+    const form = document.getElementById("chatForm");
+    const msgInput = document.getElementById("msgInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const studentSelect = document.getElementById("studentSelect");
+    const convIdInput = document.getElementById("convId");
+    const newConvBtn = document.getElementById("newConvBtn");
+
+    function addUserMsg(text) {
+      const div = document.createElement("div");
+      div.className = "msg user";
+      div.textContent = text;
+      chatEl.appendChild(div);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    function addBotMsg(data) {
+      const div = document.createElement("div");
+      div.className = "msg bot";
+      const badge = document.createElement("div");
+      badge.className = `badge ${data.action}`;
+      badge.textContent = data.action;
+      div.appendChild(badge);
+
+      const body = document.createElement("div");
+      body.textContent = data.reply;
+      div.appendChild(body);
+
+      if (data.handoff_summary) {
+        const hs = document.createElement("div");
+        hs.className = "handoff-box";
+        hs.textContent = "Handoff Summary: " + data.handoff_summary;
+        div.appendChild(hs);
+      }
+      chatEl.appendChild(div);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    newConvBtn.addEventListener("click", () => {
+      convIdInput.value = "web-" + Math.random().toString(36).slice(2, 7);
+      chatEl.innerHTML = "";
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const message = msgInput.value.trim();
+      if (!message) return;
+
+      addUserMsg(message);
+      msgInput.value = "";
+      sendBtn.disabled = true;
+
+      try {
+        const res = await fetch("/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            student_token: studentSelect.value,
+            conversation_id: convIdInput.value.trim() || "web-1",
+            message,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          addBotMsg({ action: "handoff", reply: data.detail || "Request failed.", handoff_summary: "" });
+        } else {
+          addBotMsg(data);
+        }
+      } catch (err) {
+        addBotMsg({ action: "handoff", reply: "Network error: " + err.message, handoff_summary: "" });
+      } finally {
+        sendBtn.disabled = false;
+        msgInput.focus();
+      }
+    });
+  </script>
+</body>
+</html>

@@ -10,8 +10,8 @@ from typing import Any
 
 from dotenv import load_dotenv
 
-from agent import _summarize_attendance, _summarize_evaluations
-from masai_client import MasaiClient, StudentAuthError
+from app.clients.masai_client import MasaiClient, StudentAuthError
+from app.domain.analytics import summarize_attendance, summarize_evaluations
 
 load_dotenv()
 
@@ -131,7 +131,7 @@ async def call_tool(client: MasaiClient, name: str, args: dict[str, Any]) -> dic
     if name == "get_attendance":
         res = await client.get_attendance(sid, student_token)
         if "data" in res and isinstance(res["data"], list):
-            return {"summary": _summarize_attendance(res["data"]), "records": res["data"]}
+            return {"summary": summarize_attendance(res["data"]), "records": res["data"]}
         return res
     if name == "get_submissions_and_assignments":
         subs, assigns, excs = await asyncio.gather(
@@ -141,7 +141,7 @@ async def call_tool(client: MasaiClient, name: str, args: dict[str, Any]) -> dic
         )
         sub_list = subs.get("data", []) if isinstance(subs, dict) else []
         return {
-            "evaluation_summary": _summarize_evaluations(sub_list),
+            "evaluation_summary": summarize_evaluations(sub_list),
             "submissions": sub_list,
             "batch_assignments": assigns.get("data", assigns) if isinstance(assigns, dict) else assigns,
             "student_exceptions": excs.get("data", excs) if isinstance(excs, dict) else excs,

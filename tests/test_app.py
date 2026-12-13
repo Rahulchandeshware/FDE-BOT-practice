@@ -1,15 +1,74 @@
-"""Unit tests for sanitization, attendance/evaluation summaries, JSON parsing, and API contracts."""
+"""Unit tests for domain analytics, bounded memory, sanitization, JSON parsing, and API contracts."""
 
 from __future__ import annotations
 
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
 
-from agent import _parse_agent_json, _summarize_attendance, _summarize_evaluations
-from main import app
-from masai_client import MasaiClient
+from app.agent.support_agent import parse_agent_json
+from app.clients.masai_client import MasaiClient
+from app.domain.analytics import (
+    resolve_policies,
+    summarize_attendance,
+    summarize_evaluations,
+)
+from app.main import app
+from app.memory.conversation_store import ConversationStore
+
+
+class PolicyResolutionTests(unittest.TestCase):
+    def test_splits_active_and_upcoming_policies(self) -> None:
+        now = datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc)
+        policies = [
+            {
+                "policy_key": "certificate_min_attendance_pct",
+                "value": "80",
+                "effective_from": "2026-09-13T09:00:00Z",
+                "note": None,
+            },
+            {
+                "policy_key": "certificate_min_attendance_pct",
+                "value": "75",
+                "effective_from": "2026-11-22T18:00:00Z",
+                "note": "Revised",
+            },
+            {
+                "policy_key": "evaluation_retake_fee_inr",
+                "value": "499",
+                "effective_from": "2026-10-11T09:00:00Z",
+                "note": None,
+            },
+            {
+                "policy_key": "evaluation_retake_fee_inr",
+                "value": "799",
+                "effective_from": "2026-12-22T00:00:00Z",
+                "note": "Future",
+            },
+        ]
+        resolved = resolve_policies(policies, now_utc=now)
+        self.assertEqual(resolved["active"]["certificate_min_attendance_pct"]["value"], "75")
+        self.assertEqual(resolved["active"]["evaluation_retake_fee_inr"]["value"], "499")
+        self.assertEqual(len(resolved["upcoming"]), 1)
+        self.assertEqual(resolved["upcoming"][0]["value"], "799")
+
+
+class ConversationStoreTests(unittest.TestCase):
+    def test_isolates_students_and_bounds_history(self) -> None:
+        store = ConversationStore(max_turns=2, ttl_seconds=60)
+        store.append_turn("tok_a", "c1", "u1", "a1")
+        store.append_turn("tok_a", "c1", "u2", "a2")
+        store.append_turn("tok_a", "c1", "u3", "a3")
+        store.append_turn("tok_b", "c1", "other", "other_reply")
+
+        turns_a = store.get_turns("tok_a", "c1")
+        turns_b = store.get_turns("tok_b", "c1")
+        self.assertEqual(len(turns_a), 4)
+        self.assertEqual(turns_a[0]["content"], "u2")
+        self.assertEqual(len(turns_b), 2)
+        self.assertEqual(turns_b[0]["content"], "other")
 
 
 class AttendanceSummaryTests(unittest.TestCase):
@@ -23,7 +82,7 @@ class AttendanceSummaryTests(unittest.TestCase):
             {"is_mandatory": False, "lecture_status": "completed", "status": "P"},
             {"is_mandatory": True, "lecture_status": "cancelled", "status": "A"},
         ]
-        summary = _summarize_attendance(records)
+        summary = summarize_attendance(records)
         self.assertEqual(summary["mandatory_completed_lectures"], 5)
         self.assertEqual(summary["attended_count_including_late_recording_and_excused"], 4)
         self.assertEqual(summary["absent_count"], 1)
@@ -37,7 +96,7 @@ class EvaluationSummaryTests(unittest.TestCase):
             {"kind": "evaluation", "scores_released": False, "score": None, "max_score": 50},
             {"kind": "assignment", "scores_released": True, "score": 10, "max_score": 10},
         ]
-        summary = _summarize_evaluations(subs)
+        summary = summarize_evaluations(subs)
         self.assertEqual(summary["total_evaluations_in_submissions"], 2)
         self.assertEqual(summary["released_evaluations_count"], 1)
         self.assertEqual(summary["released_average_pct"], 80.0)
@@ -46,12 +105,12 @@ class EvaluationSummaryTests(unittest.TestCase):
 class JsonParsingTests(unittest.TestCase):
     def test_strips_markdown_fences_and_normalizes_handoff_summary(self) -> None:
         raw = '```json\n{"reply": "Done.", "action": "answered", "handoff_summary": "ignored"}\n```'
-        parsed = _parse_agent_json(raw)
+        parsed = parse_agent_json(raw)
         self.assertEqual(parsed, {"reply": "Done.", "action": "answered", "handoff_summary": ""})
 
     def test_handoff_requires_non_empty_summary(self) -> None:
         raw = '{"reply": "Passing to staff.", "action": "handoff", "handoff_summary": ""}'
-        parsed = _parse_agent_json(raw)
+        parsed = parse_agent_json(raw)
         self.assertEqual(parsed["action"], "handoff")
         self.assertTrue(len(parsed["handoff_summary"]) > 0)
 
@@ -139,11 +198,12 @@ class SanitizationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class HttpContractTests(unittest.TestCase):
-    def test_frontend_and_health_endpoints(self) -> None:
+    def test_frontend_health_request_id_and_validation(self) -> None:
         with TestClient(app) as client:
             r_home = client.get("/")
             self.assertEqual(r_home.status_code, 200)
             self.assertIn("Samadhan", r_home.text)
+            self.assertIn("X-Request-ID", r_home.headers)
 
             r_health = client.get("/health")
             self.assertEqual(r_health.status_code, 200)

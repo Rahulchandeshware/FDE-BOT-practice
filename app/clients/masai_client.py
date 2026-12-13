@@ -8,13 +8,21 @@ from typing import Any
 
 import httpx
 
+from app.domain.analytics import resolve_policies
+
 
 class StudentAuthError(Exception):
     """Raised when a student_token is invalid or unauthorized."""
 
 
 class MasaiClient:
-    """Scoped, read-only client for the Masai Student Support API."""
+    """Scoped, read-only client for the Masai Student Support API.
+
+    Acts as the single source of truth for:
+    - Resolving X-Student-Token via GET /session
+    - Stripping staff-only and unreleased fields before LLM/MCP consumption
+    - Paginating list endpoints and handling upstream errors gracefully
+    """
 
     def __init__(self, api_key: str, base_url: str = "https://fde.iasam.dev/v1") -> None:
         self.base_url = base_url.rstrip("/")
@@ -88,7 +96,6 @@ class MasaiClient:
         status, data = await self._get(f"/students/{student_id}", student_token=student_token)
         if status != 200 or not isinstance(data, dict):
             return {"error": "unavailable", "status": status}
-        # Strip staff-only fields
         sanitized = dict(data)
         sanitized.pop("internal_flags", None)
         sanitized.pop("status_reason", None)
@@ -137,7 +144,6 @@ class MasaiClient:
         for sub in res["data"]:
             item = dict(sub)
             item.pop("internal_note", None)
-            # Never expose scores or grader comments before scores_released is True
             if not item.get("scores_released", False):
                 item["score"] = None
                 item["grader_comment"] = None
@@ -157,8 +163,9 @@ class MasaiClient:
         cleaned = []
         for t in res["data"]:
             item = dict(t)
-            msgs = [m for m in (item.get("messages") or []) if not m.get("is_internal", False)]
-            item["messages"] = msgs
+            item["messages"] = [
+                m for m in (item.get("messages") or []) if not m.get("is_internal", False)
+            ]
             cleaned.append(item)
         return {"data": cleaned}
 
@@ -192,23 +199,30 @@ class MasaiClient:
         return {"error": "not_found", "status": status, "slug": slug}
 
     async def get_core_context(self, student_token: str) -> dict[str, Any]:
-        """Fetch session, student profile, batch info, policies, announcements, and handbook index."""
+        """Fetch session, profile, batch, resolved policies, announcements, and handbook index."""
         session = await self.resolve_session(student_token)
         sid = session["student_id"]
         bid = session["batch_id"]
-        profile, batch, policies, announcements, handbook_index = await asyncio.gather(
+        now = datetime.now(timezone.utc)
+        profile, batch, policies_raw, announcements, handbook_index = await asyncio.gather(
             self.get_student_profile(sid, student_token),
             self.get_batch(bid, student_token),
             self.get_batch_policies(bid, student_token),
             self.get_batch_announcements(bid, student_token),
             self.get_handbook_index(),
         )
+        raw_policy_list = policies_raw.get("data", []) if isinstance(policies_raw, dict) else []
+        resolved_policies = (
+            resolve_policies(raw_policy_list, now)
+            if isinstance(raw_policy_list, list)
+            else {"active": {}, "upcoming": []}
+        )
         return {
-            "current_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "current_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "session": session,
             "student": profile,
             "batch": batch,
-            "policies": policies.get("data", policies),
+            "resolved_policies": resolved_policies,
             "announcements": announcements.get("data", announcements),
             "handbook_topics": [
                 {"slug": h.get("slug"), "title": h.get("title")} for h in handbook_index

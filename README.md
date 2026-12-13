@@ -38,7 +38,7 @@ AI-powered student experience assistant for Masai, built with **FastAPI**, **Ope
 
 3. Run the MCP server (stdio):
    ```bash
-   /Users/test/FDE/.venv/bin/python /Users/quintype/FDE/mcp_server.py
+   /Users/test/FDE/.venv/bin/python /Users/test/FDE/mcp_server.py
    ```
 
 ## Delivery Contract (`POST /ask`)

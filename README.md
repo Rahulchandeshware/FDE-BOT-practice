@@ -33,12 +33,12 @@ AI-powered student experience assistant for Masai, built with **FastAPI**, **Ope
 
 2. Run the HTTP server:
    ```bash
-   /Users/quintype/FDE/.venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000
+   /FDE/.venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000
    ```
 
 3. Run the MCP server (stdio):
    ```bash
-   /Users/quintype/FDE/.venv/bin/python /Users/quintype/FDE/mcp_server.py
+   /Users/test/FDE/.venv/bin/python /Users/quintype/FDE/mcp_server.py
    ```
 
 ## Delivery Contract (`POST /ask`)
